@@ -41,6 +41,8 @@ jobs:
           ls "$ROOT" "$ROOT/bin" "$ROOT/bin/linux" || true
 
       - name: Build pkg
+        env:
+          DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: "1"   # PkgTool (.NET) без ICU на раннере
         run: make pkg
 
       - uses: actions/upload-artifact@v4
