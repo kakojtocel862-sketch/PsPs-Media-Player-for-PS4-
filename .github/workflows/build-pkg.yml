@@ -1,0 +1,54 @@
+name: Build PS4 pkg
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  pkg:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld python3 python3-pil gcc libicu-dev
+
+      - name: Run parser tests and UI render on the runner
+        run: make test
+
+      - name: Download OpenOrbis PS4 Toolchain (latest release, Linux archive)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          gh release view --repo OpenOrbis/OpenOrbis-PS4-Toolchain --json tagName,assets \
+            --jq '.tagName, (.assets[] | "\(.name)  \(.size)")'
+          # берём архив, в имени которого есть linux; если такого нет — первый zip/tar.gz
+          NAME=$(gh release view --repo OpenOrbis/OpenOrbis-PS4-Toolchain --json assets \
+            --jq '[.assets[].name | select(test("linux";"i"))][0] // [.assets[].name | select(test("\\.(zip|tar\\.gz)$"))][0]')
+          echo "using asset: $NAME"
+          gh release download --repo OpenOrbis/OpenOrbis-PS4-Toolchain --pattern "$NAME" --dir /tmp/oo
+          mkdir -p "$HOME/oo" && cd /tmp/oo
+          case "$NAME" in *.zip) unzip -q "$NAME" -d "$HOME/oo";; *) tar -xzf "$NAME" -C "$HOME/oo";; esac
+          # корень тулчейна — каталог, где лежит link.x
+          ROOT=$(dirname "$(find "$HOME/oo" -name link.x | head -n1)")
+          echo "OO_PS4_TOOLCHAIN=$ROOT" >> "$GITHUB_ENV"
+          echo "toolchain root: $ROOT"
+          chmod -R +x "$ROOT/bin" || true
+          ls "$ROOT" "$ROOT/bin" "$ROOT/bin/linux" || true
+
+      - name: Build pkg
+        run: make pkg
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: psps-player-ps4
+          path: |
+            build/*.pkg
+            build/eboot.bin
+            build/pkg.gp4
+          if-no-files-found: warn
