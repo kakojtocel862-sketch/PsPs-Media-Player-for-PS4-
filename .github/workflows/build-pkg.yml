@@ -40,10 +40,31 @@ jobs:
           chmod -R +x "$ROOT/bin" || true
           ls "$ROOT" "$ROOT/bin" "$ROOT/bin/linux" || true
 
+      # PkgTool.Core (старый .NET) ищет OpenSSL 1.1, а на раннере только 3.x — ставим libssl1.1 из архива Ubuntu 20.04
+      - name: Install libssl1.1 for PkgTool
+        run: |
+          set -e
+          for v in 2.24 2.23 2.22 2.21 2.20 2.19; do
+            f=libssl1.1_1.1.1f-1ubuntu${v}_amd64.deb
+            if curl -fsSL -o /tmp/libssl1.1.deb "https://security.ubuntu.com/ubuntu/pool/main/o/openssl/$f"; then
+              echo "got $f"; break
+            fi
+          done
+          test -s /tmp/libssl1.1.deb
+          sudo dpkg -i /tmp/libssl1.1.deb
+          ldconfig -p | grep libssl
+
       - name: Build pkg
         env:
           DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: "1"   # PkgTool (.NET) без ICU на раннере
         run: make pkg
+
+      - name: Where is the pkg? (diagnostics)
+        if: always()
+        run: |
+          echo "--- *.pkg files:"; find . "$HOME/oo" -name '*.pkg' 2>/dev/null || true
+          echo "--- build dir:"; ls -la build build/pkg 2>/dev/null || true
+          echo "--- libssl:"; ldconfig -p | grep -i libssl || true
 
       - uses: actions/upload-artifact@v4
         if: always()
