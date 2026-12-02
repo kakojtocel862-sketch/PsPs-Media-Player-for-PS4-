@@ -21,6 +21,11 @@
 #define W 1920
 #define H 1080
 #define NBUF 2
+/* В части релизов OpenOrbis этих имён нет — значения из Sony SDK (проверено сборкой: имена ниже компилятор не нашёл).
+ * Если пиксели на экране окажутся с перепутанными цветами, замените формат на 0x80000000 (A8R8G8B8_SRGB). */
+#define PSPS_VO_BUS_MAIN        0
+#define PSPS_VO_FMT_BGRA_SRGB   0x80002200
+
 #define ALIGN2M(x) (((x) + 0x1FFFFF) & ~(size_t)0x1FFFFF)
 
 #define ASSET_DIR     "/app0/assets/"
@@ -44,7 +49,7 @@ static int cur;
 static OrbisKernelEqueue flip_q;
 
 static int video_init(void) {
-    video = sceVideoOutOpen(ORBIS_USER_SERVICE_USER_ID_SYSTEM, ORBIS_VIDEO_OUT_BUS_TYPE_MAIN, 0, NULL);
+    video = sceVideoOutOpen(ORBIS_USER_SERVICE_USER_ID_SYSTEM, PSPS_VO_BUS_MAIN, 0, NULL);
     if (video < 0) return -1;
 
     size_t one = ALIGN2M((size_t)W * H * 4), total = one * NBUF;
@@ -54,7 +59,7 @@ static int video_init(void) {
     for (int i = 0; i < NBUF; i++) fb_mem[i] = (uint8_t *)base + one * i;
 
     OrbisVideoOutBufferAttribute attr;
-    sceVideoOutSetBufferAttribute(&attr, ORBIS_VIDEO_OUT_PIXEL_FORMAT_B8_G8_R8_A8_SRGB,
+    sceVideoOutSetBufferAttribute(&attr, PSPS_VO_FMT_BGRA_SRGB,
                                   ORBIS_VIDEO_OUT_TILING_MODE_LINEAR, ORBIS_VIDEO_OUT_ASPECT_RATIO_16_9, W, H, W);
     if (sceVideoOutRegisterBuffers(video, 0, fb_mem, NBUF, &attr) < 0) return -4;
     sceVideoOutSetFlipRate(video, 0);
@@ -64,7 +69,7 @@ static int video_init(void) {
 }
 
 static void present(void) {
-    sceVideoOutSubmitFlip(video, cur, ORBIS_VIDEO_OUT_FLIP_MODE_VSYNC, 0);
+    sceVideoOutSubmitFlip(video, cur, ORBIS_VIDEO_OUT_FLIP_VSYNC, 0);
     OrbisKernelEvent ev; int cnt = 0;
     sceKernelWaitEqueue(flip_q, &ev, 1, &cnt, NULL);   /* ~60 fps pacing */
     cur = (cur + 1) % NBUF;
