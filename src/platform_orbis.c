@@ -15,6 +15,8 @@
 #include <orbis/VideoOut.h>
 #include <orbis/Pad.h>
 #include <orbis/UserService.h>
+#include <orbis/SystemService.h>
+#include <orbis/Sysmodule.h>
 
 #include "app.h"
 
@@ -28,7 +30,15 @@
 #define ALIGN2M(x) (((x) + 0x1FFFFF) & ~(size_t)0x1FFFFF)
 
 #define ASSET_DIR     "/app0/assets/"
-#define PLAYLIST_PATHS { "/data/psps/playlist.m3u", "/data/psps/playlist.m3u8", ASSET_DIR "sample.m3u" }
+#define PLAYLIST_PATHS { \
+    "/data/psps/playlist.m3u", "/data/psps/playlist.m3u8", \
+    "/mnt/usb0/psps/playlist.m3u", "/mnt/usb0/psps/playlist.m3u8", \
+    "/mnt/usb1/psps/playlist.m3u", "/mnt/usb1/psps/playlist.m3u8", \
+    "/mnt/ext0/psps/playlist.m3u", "/mnt/ext0/psps/playlist.m3u8", \
+    "/mnt/ext1/psps/playlist.m3u", "/mnt/ext1/psps/playlist.m3u8", \
+    ASSET_DIR "sample.m3u" }
+
+#define SPLASH_FRAMES 60
 
 static uint8_t *read_file(const char *path, size_t *n) {
     FILE *f = fopen(path, "rb");
@@ -48,29 +58,51 @@ static int cur;
 static OrbisKernelEqueue flip_q;
 
 static int video_init(void) {
+    /* Порядок как в samples/_common/graphics.cpp: сначала flip-очередь, потом буферы. */
     video = sceVideoOutOpen(ORBIS_USER_SERVICE_USER_ID_SYSTEM, PSPS_VO_BUS_MAIN, 0, NULL);
     if (video < 0) return -1;
 
+    if (sceKernelCreateEqueue(&flip_q, "psps_flip") < 0) return -2;
+    sceVideoOutAddFlipEvent(flip_q, video, NULL);
+
     size_t one = ALIGN2M((size_t)W * H * 4), total = one * NBUF;
     off_t phys = 0; void *base = NULL;
-    if (sceKernelAllocateDirectMemory(0, sceKernelGetDirectMemorySize(), total, 0x200000, 3, &phys) < 0) return -2;
-    if (sceKernelMapDirectMemory(&base, total, ORBIS_KERNEL_PROT_CPU_READ | ORBIS_KERNEL_PROT_CPU_WRITE | ORBIS_KERNEL_PROT_GPU_ALL, 0, phys, 0x200000) < 0) return -3;
+    if (sceKernelAllocateDirectMemory(0, sceKernelGetDirectMemorySize(), total, 0x200000, 3, &phys) < 0) return -3;
+    if (sceKernelMapDirectMemory(&base, total, ORBIS_KERNEL_PROT_CPU_READ | ORBIS_KERNEL_PROT_CPU_WRITE | ORBIS_KERNEL_PROT_GPU_ALL, 0, phys, 0x200000) < 0) return -4;
     for (int i = 0; i < NBUF; i++) fb_mem[i] = (uint8_t *)base + one * i;
 
     OrbisVideoOutBufferAttribute attr;
     sceVideoOutSetBufferAttribute(&attr, PSPS_VO_FMT_BGRA_SRGB,
                                   ORBIS_VIDEO_OUT_TILING_MODE_LINEAR, ORBIS_VIDEO_OUT_ASPECT_RATIO_16_9, W, H, W);
-    if (sceVideoOutRegisterBuffers(video, 0, fb_mem, NBUF, &attr) < 0) return -4;
+    if (sceVideoOutRegisterBuffers(video, 0, fb_mem, NBUF, &attr) < 0) return -5;
     sceVideoOutSetFlipRate(video, 0);
-    sceKernelCreateEqueue(&flip_q, "psps_flip");
-    sceVideoOutAddFlipEvent(flip_q, video, NULL);
     return 0;
 }
 
+/* PS4 показывает системную заставку (pic1.png) поверх приложения, пока приложение
+ * не попросит её убрать. Без этого экран открытия навсегда закрывает интерфейс. */
+static void hide_system_splash(void) {
+    sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_SYSTEM_SERVICE);
+    sceSystemServiceHideSplashScreen();
+}
+
+static int64_t frame_id;
+
 static void present(void) {
-    sceVideoOutSubmitFlip(video, cur, ORBIS_VIDEO_OUT_FLIP_VSYNC, 0);
-    OrbisKernelEvent ev; int cnt = 0;
-    sceKernelWaitEqueue(flip_q, &ev, 1, &cnt, NULL);   /* ~60 fps pacing */
+    int64_t id = ++frame_id;
+    int rc = sceVideoOutSubmitFlip(video, cur, ORBIS_VIDEO_OUT_FLIP_VSYNC, id);
+    if (rc == 0) {
+        /* Ждём завершения именно этого кадра; таймаут не даёт зависнуть, если событие потерялось. */
+        for (;;) {
+            OrbisVideoOutFlipStatus st;
+            if (sceVideoOutGetFlipStatus(video, &st) == 0 && st.flipArg == id) break;
+            OrbisKernelEvent ev; int32_t cnt = 0;
+            OrbisKernelUseconds timeout = 50000;
+            if (sceKernelWaitEqueue(flip_q, &ev, 1, &cnt, &timeout) != 0) break;
+        }
+    } else {
+        sceKernelUsleep(16667);   /* очередь flip переполнена — держим ~60 fps */
+    }
     cur = (cur + 1) % NBUF;
 }
 
@@ -80,6 +112,7 @@ static int32_t pad;
 static int pad_init(void) {
     int32_t user = 0;
     OrbisUserServiceInitializeParams up;
+    memset(&up, 0, sizeof up);
     up.priority = ORBIS_KERNEL_PRIO_FIFO_LOWEST;
     scePadInit();
     sceUserServiceInitialize(&up);
@@ -112,6 +145,7 @@ static void poll_pad(App *a) {
 /* ---- main ------------------------------------------------------------- */
 int main(void) {
     if (video_init() != 0) return 1;
+    hide_system_splash();
     pad_init();   /* the app still draws without a pad */
 
     Fb fb = { (uint32_t *)fb_mem[0], W, H, W };
@@ -119,7 +153,7 @@ int main(void) {
     /* splash */
     size_t n = 0;
     uint8_t *splash = read_file(ASSET_DIR "splash.raw", &n);
-    for (int i = 0; i < 150; i++) {
+    for (int i = 0; i < SPLASH_FRAMES; i++) {
         fb.px = (uint32_t *)fb_mem[cur];
         if (splash && n >= (size_t)W * H * 4) gfx_blit_raw(&fb, (const uint32_t *)splash, W, H);
         else gfx_clear(&fb, RGB(14, 14, 28));
@@ -138,11 +172,11 @@ int main(void) {
     for (unsigned i = 0; i < sizeof paths / sizeof *paths && !loaded; i++) {
         size_t pn; uint8_t *p = read_file(paths[i], &pn);
         if (!p) continue;
-        loaded = app_set_playlist(&app, (const char *)p, pn) == 0;
+        loaded = app_set_playlist(&app, (const char *)p, pn) == 0 && app.list.count > 0;
         free(p);
     }
-    if (!loaded || app.list.count == 0)
-        app.status = "Положите плейлист в /data/psps/playlist.m3u (на USB: psps/playlist.m3u)";
+    if (!loaded)
+        app.status = "Положите плейлист в psps/playlist.m3u на USB или в /data/psps/playlist.m3u";
 
     for (;;) {
         poll_pad(&app);

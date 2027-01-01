@@ -47,9 +47,10 @@ static void rebuild_view(App *a) {
 int app_set_playlist(App *a, const char *text, size_t len) {
     m3u_free(&a->list);
     if (a->groups) { m3u_groups_free(a->groups, a->ngroups); a->groups = NULL; a->ngroups = 0; }
+    free(a->view); a->view = NULL; a->nview = 0;
+    a->group = 0; a->sel = 0; a->scroll = 0; a->playing = -1; a->status = NULL;
     if (m3u_parse(text, len, &a->list) != 0) return -1;
-    if (m3u_groups(&a->list, &a->groups, &a->ngroups) != 0) return -1;
-    a->group = 0; a->playing = -1;
+    if (m3u_groups(&a->list, &a->groups, &a->ngroups) != 0) { m3u_free(&a->list); return -1; }
     rebuild_view(a);
     a->status = a->list.count ? NULL : "Плейлист пуст или не содержит каналов";
     return 0;

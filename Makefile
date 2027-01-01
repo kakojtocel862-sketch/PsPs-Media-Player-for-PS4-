@@ -23,7 +23,7 @@ assets:
 ifdef OO_PS4_TOOLCHAIN
 TC      := $(OO_PS4_TOOLCHAIN)
 CFLAGS  := -target x86_64-pc-freebsd12-elf -fPIC -funwind-tables -O2 -Wall -isysroot $(TC) -isystem $(TC)/include
-LDFLAGS := -m elf_x86_64 -pie --script $(TC)/link.x --eh-frame-hdr -L$(TC)/lib -lc -lkernel -lSceVideoOut -lScePad -lSceUserService
+LDFLAGS := -m elf_x86_64 -pie --script $(TC)/link.x --eh-frame-hdr -L$(TC)/lib -lc -lkernel -lSceVideoOut -lScePad -lSceUserService -lSceSystemService -lSceSysmodule
 OBJ     := $(patsubst src/%.c,build/%.o,$(SRC))
 
 build/%.o: src/%.c
