@@ -40,7 +40,12 @@ pkg: assets $(OBJ)
 	cp build/eboot.bin build/pkg/eboot.bin
 	# OpenOrbis-приложение должно нести в пакете пустые runtime-модули libc/libSceFios2,
 	# иначе PS4 считает установленное приложение повреждённым и не запускает его.
-	cp $(TC)/bin/data/modules/libc.prx $(TC)/bin/data/modules/libSceFios2.prx build/pkg/sce_module/
+	# В разных релизах тулчейна они лежат в src/modules или bin/data/modules.
+	@set -e; for m in libc.prx libSceFios2.prx; do \
+	  f=$$(find "$(TC)/src/modules" "$(TC)/bin/data/modules" "$(TC)/samples" -name "$$m" -print -quit 2>/dev/null || true); \
+	  test -n "$$f" || { echo "ERROR: $$m not found in $(TC)"; exit 1; }; \
+	  cp "$$f" build/pkg/sce_module/; \
+	done
 	cd build/pkg && $(TC)/bin/linux/create-gp4 -out pkg.gp4 --content-id=$(CONTENT_ID) --files "$$(find . -type f | sed 's|^\./||' | tr '\n' ' ')"
 	cd build/pkg && DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 $(TC)/bin/linux/PkgTool.Core pkg_build pkg.gp4 ..
 	@ls -l build/*.pkg
