@@ -33,9 +33,14 @@ build/%.o: src/%.c
 pkg: assets $(OBJ)
 	ld.lld $(TC)/lib/crt1.o $(OBJ) $(LDFLAGS) -o build/eboot.elf
 	$(TC)/bin/linux/create-fself -in=build/eboot.elf -out=build/eboot.oelf --eboot=build/eboot.bin --paid 0x3800000000000011
-	mkdir -p build/pkg/sce_sys build/pkg/assets
-	cp sce_sys/* build/pkg/sce_sys/ && cp assets/* build/pkg/assets/ && cp build/eboot.bin build/pkg/eboot.bin
-	rm -f build/pkg/pkg.gp4
+	rm -rf build/pkg
+	mkdir -p build/pkg/sce_sys/about build/pkg/sce_module build/pkg/assets
+	cp -r sce_sys/. build/pkg/sce_sys/
+	cp -r assets/. build/pkg/assets/
+	cp build/eboot.bin build/pkg/eboot.bin
+	# OpenOrbis-приложение должно нести в пакете пустые runtime-модули libc/libSceFios2,
+	# иначе PS4 считает установленное приложение повреждённым и не запускает его.
+	cp $(TC)/bin/data/modules/libc.prx $(TC)/bin/data/modules/libSceFios2.prx build/pkg/sce_module/
 	cd build/pkg && $(TC)/bin/linux/create-gp4 -out pkg.gp4 --content-id=$(CONTENT_ID) --files "$$(find . -type f | sed 's|^\./||' | tr '\n' ' ')"
 	cd build/pkg && DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 $(TC)/bin/linux/PkgTool.Core pkg_build pkg.gp4 ..
 	@ls -l build/*.pkg

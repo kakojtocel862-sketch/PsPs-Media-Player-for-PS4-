@@ -21,10 +21,9 @@
 #define W 1920
 #define H 1080
 #define NBUF 2
-/* В части релизов OpenOrbis этих имён нет — значения из Sony SDK (проверено сборкой: имена ниже компилятор не нашёл).
- * Если пиксели на экране окажутся с перепутанными цветами, замените формат на 0x80000000 (A8R8G8B8_SRGB). */
+/* В OpenOrbis v0.5.4 этих имён нет — значения из примеров тулчейна (samples/_common/graphics.cpp). */
 #define PSPS_VO_BUS_MAIN        0
-#define PSPS_VO_FMT_BGRA_SRGB   0x80002200
+#define PSPS_VO_FMT_BGRA_SRGB   0x80000000 /* A8R8G8B8_SRGB, как в graphics sample */
 
 #define ALIGN2M(x) (((x) + 0x1FFFFF) & ~(size_t)0x1FFFFF)
 
@@ -80,9 +79,11 @@ static int32_t pad;
 
 static int pad_init(void) {
     int32_t user = 0;
-    sceUserServiceInitialize(NULL);
-    sceUserServiceGetInitialUser(&user);
+    OrbisUserServiceInitializeParams up;
+    up.priority = ORBIS_KERNEL_PRIO_FIFO_LOWEST;
     scePadInit();
+    sceUserServiceInitialize(&up);
+    sceUserServiceGetInitialUser(&user);
     pad = scePadOpen(user, ORBIS_PAD_PORT_TYPE_STANDARD, 0, NULL);
     return pad < 0 ? -1 : 0;
 }
@@ -91,7 +92,7 @@ static int pad_init(void) {
 static void poll_pad(App *a) {
     static uint32_t prev; static int hold_frames;
     OrbisPadData d;
-    if (scePadReadState(pad, &d) != 0) return;
+    if (pad < 0 || scePadReadState(pad, &d) != 0) return;
     uint32_t now = d.buttons, edge = now & ~prev;
     struct { uint32_t mask; Btn b; } map[] = {
         { ORBIS_PAD_BUTTON_UP, BTN_UP }, { ORBIS_PAD_BUTTON_DOWN, BTN_DOWN },

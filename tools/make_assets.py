@@ -59,7 +59,8 @@ def sfo(entries):
             fmt, data, ln, mx = 0x0404, struct.pack("<I", v), 4, 4
         else:
             raw = v.encode() + b"\0"
-            mx = {"TITLE": 128, "TITLE_ID": 12, "CONTENT_ID": 48}.get(k, max(len(raw), 8))
+            mx = {"TITLE": 128, "TITLE_ID": 12, "CONTENT_ID": 48,
+                  "APP_VER": 8, "VERSION": 8, "CATEGORY": 4, "FORMAT": 4}.get(k, max(len(raw), 8))
             fmt, data, ln = 0x0204, raw + b"\0" * (mx - len(raw)), len(raw)
         idx.append((koff, fmt, ln, mx, len(dtab))); dtab += data
     while len(ktab) % 4: ktab += b"\0"
@@ -73,7 +74,7 @@ def sfo(entries):
 
 def param_sfo():
     (ROOT / "sce_sys" / "param.sfo").write_bytes(sfo({
-        "APP_TYPE": 0, "APP_VER": "01.00", "ATTRIBUTE": 0, "CATEGORY": "gd",
+        "APP_TYPE": 1, "APP_VER": "01.00", "ATTRIBUTE": 0, "CATEGORY": "gd",
         "CONTENT_ID": "IV0000-PSPS00001_00-PSPSPLAYER000000",
         "DOWNLOAD_DATA_SIZE": 0, "FORMAT": "obs", "PARENTAL_LEVEL": 1,
         "SYSTEM_VER": 0, "TITLE": "PsPs Player", "TITLE_ID": "PSPS00001", "VERSION": "01.00",
